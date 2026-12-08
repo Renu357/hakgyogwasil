@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NFC 보물찾기 & 스탬프 투어</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .stamp-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .stamp-animate {
+            animation: stampBounce 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes stampBounce {
+            0% { transform: scale(3) rotate(-20deg); opacity: 0; }
+            50% { transform: scale(0.9) rotate(5deg); opacity: 1; }
+            75% { transform: scale(1.05) rotate(-2deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col justify-between">
+
+    <!-- App Header -->
+    <header class="bg-slate-800/80 backdrop-blur sticky top-0 z-50 border-b border-slate-700/50 px-4 py-3 flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+            <div class="bg-gradient-to-tr from-amber-500 to-amber-300 text-slate-900 p-2 rounded-xl font-black text-lg">
+                <i class="fa-solid fa-map-location-dot"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg leading-tight text-amber-400">NFC 보물찾기</h1>
+                <p class="text-xs text-slate-400">숨겨진 도장과 글을 찾아보세요!</p>
+            </div>
+        </div>
+        <!-- Settings Toggle Button -->
+        <button onclick="toggleAdminModal()" class="bg-slate-700 hover:bg-slate-600 text-amber-300 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-slate-600 transition">
+            <i class="fa-solid fa-gear"></i>
+            <span>설정</span>
+        </button>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="max-w-md w-full mx-auto px-4 py-6 flex-1 flex flex-col gap-6">
+
+        <!-- Progress Overview -->
+        <section class="bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl">
+            <div class="flex justify-between items-end mb-3">
+                <div>
+                    <span class="text-xs font-semibold text-amber-400 uppercase tracking-wider">Stamp Progress</span>
+                    <h2 class="text-xl font-bold text-slate-100">달성도 현황</h2>
+                </div>
+                <div class="text-right">
+                    <span id="collectedCount" class="text-2xl font-extrabold text-amber-400">0</span>
+                    <span id="totalCount" class="text-sm text-slate-400">/ 5</span>
+                </div>
+            </div>
+            <!-- Progress Bar -->
+            <div class="w-full bg-slate-700 h-3 rounded-full overflow-hidden p-0.5">
+                <div id="progressBar" class="bg-gradient-to-r from-amber-500 to-yellow-300 h-full rounded-full transition-all duration-500 w-0"></div>
+            </div>
+        </section>
+
+        <!-- Web NFC Scan Button Section (Supported Devices) -->
+        <section class="bg-gradient-to-br from-amber-500/10 to-yellow-500/5 border border-amber-500/30 rounded-2xl p-4 text-center">
+            <button id="nfcScanBtn" onclick="startNfcScan()" class="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-bold py-3.5 px-4 rounded-xl shadow-lg flex items-center justify-center gap-2 transition active:scale-95">
+                <i class="fa-solid fa-wifi text-lg animate-pulse"></i>
+                <span>실시간 NFC 직접 스캔하기</span>
+            </button>
+            <p class="text-[11px] text-slate-400 mt-2">
+                * 모바일 Chrome 브라우저에서 NFC 기능이 켜져 있을 때 작동합니다. (태그 태핑으로도 자동 오픈 가능)
+            </p>
+        </section>
+
+        <!-- Treasures / Stamp Grid -->
+        <section>
+            <h3 class="text-sm font-semibold text-slate-400 mb-3 px-1 flex items-center justify-between">
+                <span><i class="fa-solid fa-gem text-amber-400 mr-1.5"></i>보물 스탬프 목록</span>
+                <button onclick="resetProgress()" class="text-xs text-rose-400 hover:underline">초기화</button>
+            </h3>
+            <div id="stampGrid" class="grid grid-cols-1 gap-4">
+                <!-- Stamps will be injected dynamically -->
+            </div>
+        </section>
+    </main>
+
+    <!-- Custom Notification Toast / Message -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-amber-300 border border-amber-500/50 px-5 py-3 rounded-full shadow-2xl text-sm font-semibold opacity-0 pointer-events-none transition-all duration-300 z-50 flex items-center gap-2">
+        <i id="toastIcon" class="fa-solid fa-circle-check"></i>
+        <span id="toastMsg">알림 메시지</span>
+    </div>
+
+    <!-- Admin / Config Modal -->
+    <div id="adminModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-slate-800 border border-slate-700 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="p-4 bg-slate-700/50 border-b border-slate-700 flex justify-between items-center">
+                <h3 class="font-bold text-amber-400 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders"></i> 보물 설정 및 NFC URL 생성
+                </h3>
+                <button onclick="toggleAdminModal()" class="text-slate-400 hover:text-slate-200">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <div class="p-4 overflow-y-auto flex-1 space-y-4" id="configList">
+                <!-- Editable Config Cards will be generated here -->
+            </div>
+
+            <div class="p-4 bg-slate-900 border-t border-slate-700 flex justify-end gap-2">
+                <button onclick="saveConfigurations()" class="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 px-4 rounded-xl transition">
+                    설정 저장하기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Treasure Detail Modal -->
+    <div id="treasureModal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden">
+        <div class="bg-slate-800 border border-amber-500/40 w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center space-y-4 transform transition-all">
+            <div class="w-20 h-20 bg-amber-500/20 text-amber-400 border border-amber-500/40 rounded-full flex items-center justify-center mx-auto text-3xl stamp-animate">
+                <i id="modalIcon" class="fa-solid fa-crown"></i>
+            </div>
+            <div>
+                <span id="modalCategory" class="text-xs font-bold text-amber-400 uppercase tracking-widest">Treasure Found</span>
+                <h3 id="modalTitle" class="text-2xl font-extrabold text-slate-100 mt-1">보물 이름</h3>
+            </div>
+
+            <!-- Video Player Container -->
+            <div id="modalVideoContainer" class="hidden w-full rounded-2xl overflow-hidden aspect-video bg-black border border-slate-700 shadow-md">
+                <iframe id="modalVideo" class="w-full h-full" src="" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            </div>
+
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-700/80 text-slate-300 text-sm leading-relaxed text-left max-h-48 overflow-y-auto whitespace-pre-wrap" id="modalText">
+                보물 메시지가 들어갑니다.
+            </div>
+            <button onclick="closeTreasureModal()" class="w-full bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold py-3 rounded-xl shadow-lg hover:from-amber-600 hover:to-amber-700 transition">
+                확인 및 닫기
+            </button>
+        </div>
+    </div>
+
+    <!-- Application Logic Script -->
+    <script>
+        // 기본 보물(NFC 실험) 정보 데이터 구조 (6개 항목으로 확장 및 영상/요약 적용)
+        const DEFAULT_TREASURES = [
+            { 
+                id: "1", 
+                title: "스티커 1: NFC 측정 거리", 
+                text: "📡 [실험 요약: NFC 인식 거리는 얼마나 될까?]\n\nNFC(근거리 무선 통신)는 이름처럼 매우 짧은 거리에서만 작동합니다.\n보통 스마트폰과 NFC 태그 사이의 거리가 1~4cm 이내로 밀착되었을 때 가장 안정적으로 인식되며, 거리가 조금만 멀어져도 통신이 끊어지는 특징이 있습니다.", 
+                icon: "fa-ruler-horizontal", 
+                videoUrl: "https://youtu.be/boflkNomr6E?si=dIE2ex5gG1AXzHGA" 
+            },
+            { 
+                id: "2", 
+                title: "스티커 2: NFC 감지 위치", 
+                text: "📱 [실험 요약: 스마트폰의 NFC 안테나 위치는?]\n\n기종마다 NFC를 감지하는 안테나 위치가 조금씩 다릅니다.\n• 아이폰(iPhone): 주로 기기 뒷면 최상단(카메라 옆) 부근\n• 갤럭시(Android): 주로 기기 뒷면 중앙 또는 카메라 아래쪽\n\n인식이 잘 안될 때는 폰의 정확한 안테나 위치에 태그를 대보세요!", 
+                icon: "fa-mobile-screen-button", 
+                videoUrl: "https://youtu.be/lM9KjqAp0SA?si=wffl5sTxSLiJcVYt" 
+            },
+            { 
+                id: "3", 
+                title: "스티커 3: NFC 스티커 자르기", 
+                text: "✂️ [실험 요약: NFC 스티커의 내부 구조와 자르기]\n\nNFC 스티커 내부에는 전파를 주고받는 구리(또는 알루미늄) 코일 안테나와 중앙의 작은 IC 칩이 들어있습니다.\n테두리의 여백 부분을 조심스럽게 잘라내는 것은 괜찮지만, 내부의 안테나 선이 단선되지 않도록 주의해야 합니다.", 
+                icon: "fa-scissors", 
+                videoUrl: "https://youtu.be/42iekVohHeo?si=ZdbS0p9T464OJXhh" 
+            },
+            { 
+                id: "4", 
+                title: "스티커 4: 스티커를 잘라도 인식이 될까", 
+                text: "🔍 [실험 요약: 안테나 코일이 잘렸을 때의 결과]\n\nNFC는 안테나 코일이 하나의 폐회로(루프)를 이루어야 유도 전류가 발생해 칩이 작동합니다.\n따라서 코일 선이 단 하나라도 끊어지도록 스티커를 자르게 되면 전력이 공급되지 않아 인식이 불가능해집니다.", 
+                icon: "fa-circle-xmark", 
+                videoUrl: "https://youtu.be/OfkC5u1q_Nc?si=pv6Qve2u_eRiJ28w" 
+            },
+            { 
+                id: "5", 
+                title: "스티커 5: 스티커에 물을 묻혀도 인식이 될까", 
+                text: "💧 [실험 요약: 수분 환경에서의 NFC 인식 테스트]\n\nNFC 스티커의 칩과 코일은 얇은 필름으로 코팅되어 있어 물이 묻거나 물속에 잠겨도 기본적인 방수 능력을 갖추고 있습니다.\n물기가 있는 상태에서도 스마트폰을 가까이 대면 정상적으로 태그가 인식됩니다!", 
+                icon: "fa-droplet", 
+                videoUrl: "https://youtu.be/_h7BE1rweWY?si=cmvTRmmgb3N0aSEG" 
+            },
+            { 
+                id: "6", 
+                title: "스티커 6: 스티커를 접어도 인식이 될까", 
+                text: "📐 [실험 요약: 구겨지거나 접힌 NFC 태그 테스트]\n\n스티커를 반으로 접거나 구기더라도 내부의 코일 선이 완전히 끊어지거나 칩이 파손되지 않았다면 인식이 가능합니다.\n단, 너무 강하게 접어 내부 회로가 단선되면 작동하지 않을 수 있습니다.", 
+                icon: "fa-layer-group", 
+                videoUrl: "https://youtu.be/OppBbiseGEY?si=V3QoRrJq2cG9KXem" 
+            }
+        ];
+
+        let treasures = [];
+        let collectedStamps = new Set();
+
+        // 초기화
+        window.addEventListener('DOMContentLoaded', () => {
+            loadTreasures();
+            loadProgress();
+            renderStamps();
+            checkUrlParameters();
+        });
+
+        // 로컬 스토리지에서 보물 설정 불러오기
+        function loadTreasures() {
+            const saved = localStorage.getItem('nfc_treasures_config');
+            if (saved) {
+                try {
+                    const loaded = JSON.parse(saved);
+                    // 기존 데이터 마이그레이션 (videoUrl 필드 보장)
+                    treasures = loaded.map(t => ({ videoUrl: "", ...t }));
+                } catch(e) {
+                    treasures = DEFAULT_TREASURES;
+                }
+            } else {
+                treasures = DEFAULT_TREASURES;
+            }
+        }
+
+        // 스탬프 수집 상태 불러오기
+        function loadProgress() {
+            const savedProgress = localStorage.getItem('nfc_collected_stamps');
+            if (savedProgress) {
+                try {
+                    collectedStamps = new Set(JSON.parse(savedProgress));
+                } catch(e) {
+                    collectedStamps = new Set();
+                }
+            }
+        }
+
+        // 수집 상태 저장
+        function saveProgress() {
+            localStorage.setItem('nfc_collected_stamps', JSON.stringify(Array.from(collectedStamps)));
+        }
+
+        // URL Parameter 체크 (NFC 태그로 오픈되었을 때 ?id=1 등)
+        function checkUrlParameters() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const treasureId = urlParams.get('id');
+
+            if (treasureId) {
+                const treasure = treasures.find(t => t.id === treasureId);
+                if (treasure) {
+                    stampTreasure(treasure.id, true);
+                } else {
+                    showToast('유효하지 않은 보물 NFC 태그입니다.', 'fa-triangle-exclamation');
+                }
+            }
+        }
+
+        // 도장 찍기 처리
+        function stampTreasure(id, showModal = false) {
+            const treasure = treasures.find(t => t.id === id);
+            if (!treasure) return;
+
+            const isNew = !collectedStamps.has(id);
+            collectedStamps.add(id);
+            saveProgress();
+            renderStamps();
+
+            if (isNew) {
+                showToast(`'${treasure.title}' 스탬프 획득!`, 'fa-circle-check');
+            }
+
+            if (showModal) {
+                openTreasureModal(treasure);
+            }
+        }
+
+        // 스탬프 화면 그리드 렌더링
+        function renderStamps() {
+            const grid = document.getElementById('stampGrid');
+            grid.innerHTML = '';
+
+            let collectedCount = 0;
+
+            treasures.forEach(item => {
+                const isCollected = collectedStamps.has(item.id);
+                if (isCollected) collectedCount++;
+
+                const card = document.createElement('div');
+                card.className = `stamp-card relative overflow-hidden bg-slate-800 border ${isCollected ? 'border-amber-500/60 bg-gradient-to-r from-slate-800 to-amber-950/20' : 'border-slate-700/70'} rounded-2xl p-4 flex items-center justify-between cursor-pointer hover:border-slate-500 transition`;
+                card.onclick = () => {
+                    if (isCollected) {
+                        openTreasureModal(item);
+                    } else {
+                        showToast('NFC 태그를 스캔하여 도장을 찍으세요!', 'fa-lock');
+                    }
+                };
+
+                card.innerHTML = `
+                    <div class="flex items-center space-x-3.5">
+                        <div class="w-12 h-12 rounded-xl ${isCollected ? 'bg-amber-500 text-slate-950 font-bold' : 'bg-slate-700 text-slate-500'} flex items-center justify-center text-xl transition-colors">
+                            <i class="fa-solid ${item.icon || 'fa-box'}"></i>
+                        </div>
+                        <div>
+                            <h4 class="font-bold text-slate-100 ${isCollected ? '' : 'text-slate-400'}">${item.title}</h4>
+                            <p class="text-xs ${isCollected ? 'text-amber-400 font-medium' : 'text-slate-500'}">
+                                ${isCollected ? '스탬프 획득 완료 (클릭하여 글 읽기)' : '미발견 (NFC 스캔 필요)'}
+                            </p>
+                        </div>
+                    </div>
+                    <div>
+                        ${isCollected 
+                            ? `<div class="w-10 h-10 border-2 border-amber-400 rounded-full flex items-center justify-center text-amber-400 stamp-animate"><i class="fa-solid fa-stamp text-lg"></i></div>` 
+                            : `<div class="w-8 h-8 rounded-full border border-dashed border-slate-600 flex items-center justify-center text-slate-600"><i class="fa-solid fa-question text-xs"></i></div>`}
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+
+            // 현황 업데이트
+            document.getElementById('collectedCount').innerText = collectedCount;
+            document.getElementById('totalCount').innerText = `/ ${treasures.length}`;
+            const percent = (collectedCount / treasures.length) * 100;
+            document.getElementById('progressBar').style.width = `${percent}%`;
+        }
+
+        // 보물 상세 모달 팝업
+        function openTreasureModal(treasure) {
+            document.getElementById('modalTitle').innerText = treasure.title;
+            document.getElementById('modalText').innerText = treasure.text;
+            document.getElementById('modalIcon').className = `fa-solid ${treasure.icon || 'fa-gem'}`;
+
+            // 동영상 처리 (YouTube Embed 링크 자동 변환 포함)
+            const videoContainer = document.getElementById('modalVideoContainer');
+            const videoIframe = document.getElementById('modalVideo');
+
+            if (treasure.videoUrl && treasure.videoUrl.trim() !== '') {
+                let embedUrl = getEmbedUrl(treasure.videoUrl.trim());
+                videoIframe.src = embedUrl;
+                videoContainer.classList.remove('hidden');
+            } else {
+                videoIframe.src = '';
+                videoContainer.classList.add('hidden');
+            }
+
+            document.getElementById('treasureModal').classList.remove('hidden');
+        }
+
+        // 일반 YouTube URL을 Embed용 URL로 변환해주는 도우미 함수
+        function getEmbedUrl(url) {
+            if (url.includes('embed')) return url;
+            let videoId = '';
+            if (url.includes('youtu.be/')) {
+                videoId = url.split('youtu.be/')[1].split('?')[0];
+            } else if (url.includes('watch?v=')) {
+                videoId = url.split('watch?v=')[1].split('&')[0];
+            }
+            return videoId ? `https://www.youtube.com/embed/${videoId}` : url;
+        }
+
+        function closeTreasureModal() {
+            document.getElementById('modalVideo').src = ''; // 동영상 소리 재생 중지
+            document.getElementById('treasureModal').classList.add('hidden');
+        }
+
+        // 관리자 모달 토글
+        function toggleAdminModal() {
+            const modal = document.getElementById('adminModal');
+            if (modal.classList.contains('hidden')) {
+                renderConfigList();
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        // 설정 관리 목록 출력
+        function renderConfigList() {
+            const container = document.getElementById('configList');
+            container.innerHTML = '';
+
+            const currentBaseUrl = window.location.href.split('?')[0];
+
+            treasures.forEach((item, index) => {
+                const targetUrl = `${currentBaseUrl}?id=${item.id}`;
+                const itemEl = document.createElement('div');
+                itemEl.className = 'bg-slate-900 border border-slate-700 p-4 rounded-xl space-y-3';
+                itemEl.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs font-bold text-amber-400">보물 ID: ${item.id}</span>
+                        <button onclick="writeNfcTag('${targetUrl}')" class="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs px-2.5 py-1 rounded-lg flex items-center gap-1 transition">
+                            <i class="fa-solid fa-nfc-symbol"></i> NFC 쓰기
+                        </button>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">제목</label>
+                        <input type="text" id="cfg-title-${index}" value="${escapeHtml(item.title)}" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">동영상 URL (YouTube 링크 등)</label>
+                        <input type="text" id="cfg-video-${index}" placeholder="https://www.youtube.com/watch?v=..." value="${escapeHtml(item.videoUrl || '')}" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">공개될 글 / 미션 내용</label>
+                        <textarea id="cfg-text-${index}" rows="3" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-100 focus:outline-none focus:border-amber-400">${escapeHtml(item.text)}</textarea>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">할당될 URL (NFC에 태깅할 링크)</label>
+                        <div class="flex gap-2">
+                            <input type="text" readonly value="${targetUrl}" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-400 select-all">
+                            <button onclick="copyToClipboard('${targetUrl}')" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-lg text-xs flex items-center gap-1 border border-slate-700">
+                                <i class="fa-regular fa-copy"></i> 복사
+                            </button>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(itemEl);
+            });
+        }
+
+        // 설정 저장
+        function saveConfigurations() {
+            treasures.forEach((item, index) => {
+                const titleVal = document.getElementById(`cfg-title-${index}`).value;
+                const videoVal = document.getElementById(`cfg-video-${index}`).value;
+                const textVal = document.getElementById(`cfg-text-${index}`).value;
+                item.title = titleVal;
+                item.videoUrl = videoVal;
+                item.text = textVal;
+            });
+
+            localStorage.setItem('nfc_treasures_config', JSON.stringify(treasures));
+            renderStamps();
+            toggleAdminModal();
+            showToast('보물 및 영상 설정이 저장되었습니다.', 'fa-floppy-disk');
+        }
+
+        // Web NFC 스캔 시작 (실시간 읽기)
+        async function startNfcScan() {
+            if (!('NDEFReader' in window)) {
+                showToast('이 브라우저는 Web NFC를 직접 지원하지 않습니다. (NFC 태그로 URL을 여는 방식을 사용하세요)', 'fa-triangle-exclamation');
+                return;
+            }
+
+            try {
+                const ndef = new NDEFReader();
+                await ndef.scan();
+                showToast('NFC 태그를 스마트폰 뒷면에 가져다 대세요...', 'fa-wifi');
+
+                ndef.addEventListener("reading", ({ message, serialNumber }) => {
+                    for (const record of message.records) {
+                        if (record.recordType === "url" || record.recordType === "text") {
+                            const decoder = new TextDecoder();
+                            const text = decoder.decode(record.data);
+                            
+                            // URL에서 ID 추출 시도
+                            try {
+                                const url = new URL(text);
+                                const id = url.searchParams.get('id');
+                                if (id) {
+                                    stampTreasure(id, true);
+                                    return;
+                                }
+                            } catch(e) {}
+                        }
+                    }
+                    showToast('보물찾기 전용 NFC 태그가 아닙니다.', 'fa-circle-question');
+                });
+            } catch (error) {
+                showToast('NFC 스캔 시작 실패: ' + error.message, 'fa-circle-exclamation');
+            }
+        }
+
+        // Web NFC 쓰기 (관리자 기능)
+        async function writeNfcTag(url) {
+            if (!('NDEFReader' in window)) {
+                showToast('Web NFC 쓰기를 지원하지 않는 브라우저입니다. URL을 복사해 별도 NFC 앱으로 태그에 입력하세요.', 'fa-triangle-exclamation');
+                return;
+            }
+
+            try {
+                const ndef = new NDEFReader();
+                showToast('태그에 쓸 준비가 되었습니다. NFC 태그를 대어주세요...', 'fa-wifi');
+                await ndef.write({
+                    records: [{ recordType: "url", data: url }]
+                });
+                showToast('NFC 태그에 성공적으로 URL이 저장되었습니다!', 'fa-circle-check');
+            } catch (error) {
+                showToast('NFC 태그 쓰기 실패: ' + error.message, 'fa-circle-exclamation');
+            }
+        }
+
+        // 클립보드 복사
+        function copyToClipboard(text) {
+            const tempInput = document.createElement('input');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast('URL이 클립보드에 복사되었습니다.', 'fa-copy');
+        }
+
+        // 초기화
+        function resetProgress() {
+            if (confirm('모든 스탬프 수집 기록을 초기화하시겠습니까?')) {
+                collectedStamps.clear();
+                saveProgress();
+                renderStamps();
+                showToast('스탬프 현황이 초기화되었습니다.', 'fa-rotate-right');
+            }
+        }
+
+        // 토스트 알림
+        function showToast(msg, icon = 'fa-circle-check') {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toastMsg');
+            const toastIcon = document.getElementById('toastIcon');
+
+            toastMsg.innerText = msg;
+            toastIcon.className = `fa-solid ${icon}`;
+
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            toast.classList.add('opacity-100');
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0', 'pointer-events-none');
+            }, 3000);
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
